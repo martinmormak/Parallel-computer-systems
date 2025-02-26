@@ -28,9 +28,9 @@ void destroy_matrix(int** m, int size)
 template <class Generator>
 int** initialize_matrix(int** m, int size, Generator& gen)
 {
-    for (size_t i = 0; i < size; ++i)
+    for (int i = 0; i < size; ++i)
     {
-        for (size_t j = 0; j < size; ++j)
+        for (int j = 0; j < size; ++j)
         {
             m[i][j] = static_cast<int>(gen());
         }
@@ -38,11 +38,11 @@ int** initialize_matrix(int** m, int size, Generator& gen)
     return m;
 }
 
-void sequential_matrix_multiply(int** m1, int** m2, int** result, size_t size)
+void sequential_matrix_multiply(int** m1, int** m2, int** result, int size)
 {
-   for (size_t i = 0; i < size; i++)
+   for (int i = 0; i < size; i++)
    {
-      for (size_t j = 0; j < size; j++)
+      for (int j = 0; j < size; j++)
       {
          int temp = 0;
          for (int k = 0; k < size; k++)
@@ -56,11 +56,11 @@ void sequential_matrix_multiply(int** m1, int** m2, int** result, size_t size)
 
 void parallel_matrix_multiply(int** m1, int** m2, int** result, int size)
 {
-    vector<future<void>> futures;
+    vector<thread> threads;
 
     for (int i = 0; i < size; i++)
     {
-        futures.push_back(async(launch::async, [=]()
+        threads.emplace_back([=]()
         {
             for (int j = 0; j < size; j++)
             {
@@ -71,12 +71,12 @@ void parallel_matrix_multiply(int** m1, int** m2, int** result, int size)
                 }
                 result[i][j] = temp;
             }
-        }));
+        });
     }
 
-    for (auto& f : futures)
+    for (auto& t : threads)
     {
-        f.get();
+        t.join();
     }
 }
 
@@ -93,7 +93,6 @@ bool compare_matrices(int** m1, int** m2, int size) {
 
 int main() {
     constexpr int size[3] = {500, 1000, 2000};
-    constexpr int maxVal[3] = {500, 1000, 2000};
     mt19937 gen(42);
     for (int run = 0; run < 10; run++) {
         cout << "Run number: " << run << endl;
@@ -106,15 +105,15 @@ int main() {
 
             auto time_call = [](auto&& f)
             {
-                auto start = chrono::high_resolution_clock::now();
+                const auto start = chrono::high_resolution_clock::now();
                 f();
-                auto end = chrono::high_resolution_clock::now();
+                const auto end = chrono::high_resolution_clock::now();
                 return chrono::duration_cast<chrono::milliseconds>(end - start).count();
             };
 
-            printf("Execution Time Sequential: %lld milliseconds\n", time_call([&] {sequential_matrix_multiply(m1, m2, sequential_matrix, size[row]);}));
+            std::cout << "Execution Time Sequential: " << time_call([&] {sequential_matrix_multiply(m1, m2, sequential_matrix, size[row]);}) << " milliseconds\n";
 
-            printf("Execution Time Parallel: %lld milliseconds\n", time_call([&] {parallel_matrix_multiply(m1, m2, parallel_matrix, size[row]);}));
+            std::cout << "Execution Time Parallel: " << time_call([&] {parallel_matrix_multiply(m1, m2, parallel_matrix, size[row]);}) << " milliseconds\n";
 
             if (compare_matrices(sequential_matrix, parallel_matrix, size[row])) {
                 printf("Matrix sequential and Matrix parallel are the same!\n");
