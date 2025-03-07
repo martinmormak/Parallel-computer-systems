@@ -4,8 +4,9 @@
 #include <iostream>
 #include <chrono>
 #include <tbb/global_control.h>
+#include <unistd.h>
 
-#define MAX_LENGTH 500000
+#define MAX_LENGTH 5000000
 
 const char* CHARSET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
@@ -22,13 +23,23 @@ void write_file(FILE* output, char* buffer);
 char** separate_text(char* text, int parts);
 
 void sequential(char option, char* plain_text, char* key);
-void parallel(char option, char* plain_text, char* key);
+void parallel(char option, char* plain_text, char* key, int block_count);
+
+void launch_testing(char* plain_text, char* key);
+
 
 using namespace std;
 using namespace std::chrono;
 
 
 FILE* output;
+FILE* input;
+char* input_file;
+char* output_file;
+
+int parralel_time[2][4] = {{0, 0, 0, 0}, {0, 0, 0, 0}};
+int sequential_time[2] = {0, 0};
+
 int main(int argc, char * argv[]){
 
     if(argc < 5){
@@ -36,52 +47,143 @@ int main(int argc, char * argv[]){
         return(-1);
     }
 
-    char* file_name = argv[2];
+    input_file = argv[2];
+    output_file = argv[3];
+
     char plain_text[MAX_LENGTH];
     char* key = argv[4];
 
-    FILE* input = fopen(file_name,"r");
-    output = fopen(argv[3],"w+");
+    input = fopen(input_file,"r");
+    output = fopen(output_file,"w");
 
     read_file(input, plain_text);
     fclose(input);
     
     char option = argv[1][0];
-    if(option != 'e' && option != 'E' && option != 'd' && option != 'D'){
-        printf("Incorrect first argument, can only be E or D. \n");
+    if(option != 'e' && option != 'E' && option != 'd' && option != 'D' && option != 't' && option != 'T'){
+        printf("Incorrect first argument, can only be E, D or T.\n");
         exit(-1);
     }
 
-    sequential(option, plain_text, key);
-    parallel(option, plain_text, key);
-
-    fclose(output);
+    if(option == 't' || option == 'T'){
+        launch_testing(plain_text,key);
+    }
+    else{
+        parallel(option, plain_text, key, 8);
+        fclose(output);
+    }
+    
     return 0;
 }
 
-void sequential(char option, char* plain_text, char* key){
+void print_results(int run_count){
 
-    auto start = high_resolution_clock::now();
-    if(option == 'e' || option == 'E'){
-        encrypt_block(plain_text, key);
-        printf("File succesfully encrypted\n");
-    }
-    else{
-        decrypt_block(plain_text,key);
-        printf("File succesfully decrypted\n");
-    }
+    long seq_e = sequential_time[0] / run_count;
+    long seq_d = sequential_time[1] / run_count;
 
-    auto end = high_resolution_clock::now();    
-    auto duration = duration_cast<microseconds>(end - start);
+    long par_e_2 = parralel_time[0][0] / run_count;
+    long par_e_4 = parralel_time[0][1] / run_count;
+    long par_e_6 = parralel_time[0][2] / run_count;
+    long par_e_8 = parralel_time[0][3] / run_count;
 
-    cout << "Execution time sequential: " << duration.count() << " microseconds" << endl;
 
-    write_file(output,plain_text);
+    long par_d_2 = parralel_time[1][0] / run_count;
+    long par_d_4 = parralel_time[1][1] / run_count;
+    long par_d_6 = parralel_time[1][2] / run_count;
+    long par_d_8 = parralel_time[1][3] / run_count;
+
+    cout << endl;
+
+    cout << "Sequential encrypt time (average): " << seq_e << " microseconds\n";
+    cout << endl;
+    cout << "Sequential decrypt time (average): " << seq_d << " microseconds\n";
+
+    cout << endl << endl;
+
+    cout << "Parallel encrypt time 2 threads (average): " << par_e_2 << " microseconds\n";
+    cout << "Parallel encrypt time 4 threads (average): " << par_e_4 << " microseconds\n";
+    cout << "Parallel encrypt time 6 threads (average): " << par_e_6 << " microseconds\n";
+    cout << "Parallel encrypt time 8 threads (average): " << par_e_8 << " microseconds\n";
+    cout << endl;
+    cout << "Parallel decrypt time 2 threads (average): " << par_d_2 << " microseconds\n";
+    cout << "Parallel decrypt time 4 threads (average): " << par_d_4 << " microseconds\n";
+    cout << "Parallel decrypt time 6 threads (average): " << par_d_6 << " microseconds\n";
+    cout << "Parallel decrypt time 8 threads (average): " << par_d_8 << " microseconds\n";
+
 }
 
-void parallel(char option, char* plain_text, char* key){
+void launch_testing(char* plain_text, char* key){
+
+    int run_count = 5;
+    //Parelel encrypt benchmark
+    for(int thread_count = 2; thread_count < 9; thread_count+=2){
+        for(int run = 0; run < run_count; run++){
+            parallel('e', plain_text, key, thread_count);
+            fseek(output, 0, SEEK_SET);
+        }
+
+    }
+
+    //Sequential encrypt benchmark
+    for(int run = 0; run < run_count; run++){
+        sequential('e', plain_text, key);
+        fseek(output, 0, SEEK_SET);
+    }
+
+    fclose(output);
+
+    output = fopen(input_file,"w");
+    input = fopen(output_file, "r");
+
+    read_file(input, plain_text);
+    fclose(input);
+
+    //Parelel decrypt benchmark
+    for(int thread_count = 2; thread_count < 9; thread_count+=2){
+
+        for(int run = 0; run < run_count; run++){
+            parallel('d', plain_text, key, thread_count);
+            fseek(output, 0, SEEK_SET);
+        }
+
+    }
+
+    //Sequential decrypt benchmark
+    for(int run = 0; run < run_count; run++){
+        sequential('d', plain_text, key);
+        fseek(output, 0, SEEK_SET);
+    }
+
+    fclose(output);
+
+    print_results(run_count);
+
+}
+
+void sequential(char option, char* plain_text, char* key) {
+    char* text_copy = new char[strlen(plain_text) + 1];
+    strcpy(text_copy, plain_text);  
+
+    auto start = high_resolution_clock::now();
+
+    if (option == 'e' || option == 'E') encrypt_block(text_copy, key);
+    else decrypt_block(text_copy, key);
     
-    int block_count = 80;
+
+    auto end = high_resolution_clock::now();
+    auto duration = duration_cast<microseconds>(end - start);
+
+    if(option == 'e' ) sequential_time[0] = duration.count();
+    else               sequential_time[1] = duration.count();
+
+    write_file(output, text_copy);
+
+    delete[] text_copy;  
+}
+
+
+void parallel(char option, char* plain_text, char* key, int block_count){
+    
     tbb::global_control gc(tbb::global_control::max_allowed_parallelism, block_count);
 
     auto start = high_resolution_clock::now();
@@ -92,19 +194,17 @@ void parallel(char option, char* plain_text, char* key){
         tbb::parallel_for(0, block_count, [&](int block) {
 			encrypt_block(text[block],key);
 		});
-        printf("File succesfully encrypted\n");
     }
     else{
         tbb::parallel_for(0, block_count, [&](int block) {
 			decrypt_block(text[block],key);
 		});
-        printf("File succesfully decrypted\n");
+    
     }
 
     auto end = high_resolution_clock::now();    
     auto duration = duration_cast<microseconds>(end - start);
-
-
+    
     if (text) {
         for (int i = 0; i < block_count; ++i) {
             write_file(output, text[i]);
@@ -113,7 +213,11 @@ void parallel(char option, char* plain_text, char* key){
         free(text); 
     }
 
-    cout << "Execution time parallel: " << duration.count() << " microseconds" << endl;
+    int time_idx = (block_count / 2) - 1;
+    if(option == 'e' ) parralel_time[0][time_idx] = duration.count();
+    else               parralel_time[1][time_idx] = duration.count();
+    
+    //cout << "Execution time parallel: " << duration.count() << " microseconds" << endl;
 }
 
 char** separate_text(char* text, int parts){
